@@ -314,11 +314,12 @@ public sealed class EntityFrameworkInboxStore<TDbContext> : IInboxStore, IInboxD
     }
 
     private static bool IsCompletedForever(InboxEntry entry)
-        => entry.Status is InboxStatus.Completed &&
+        => (entry.Status is InboxStatus.Completed ||
+            (entry.Status is InboxStatus.Failed && entry.FailureDetails?.IsReported == true)) &&
            entry.CompletedLock is InboxCompletedLockMode.Forever;
 
     private static bool ShouldReopen(InboxEntry entry, bool isExpired, bool isActiveTimedOut)
-        => entry.Status is InboxStatus.Failed ||
+        => (entry.Status is InboxStatus.Failed && entry.FailureDetails?.IsReported != true) ||
            isActiveTimedOut ||
            (isExpired && !IsCompletedForever(entry));
 
