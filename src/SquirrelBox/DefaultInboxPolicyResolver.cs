@@ -22,6 +22,9 @@ public sealed class DefaultInboxPolicyResolver : IInboxPolicyResolver
     public InboxDecision Resolve(InboxOpenResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return new InboxDecision(result.State, _options.Value.Policies.Resolve(result.State), result.Entry);
+        var action = result.State == InboxOpenState.DuplicateFailed && result.Entry?.FailureDetails?.IsReported == true
+            ? InboxPolicyAction.Replay
+            : _options.Value.Policies.Resolve(result.State);
+        return new InboxDecision(result.State, action, result.Entry);
     }
 }

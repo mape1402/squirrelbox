@@ -3,7 +3,7 @@ using Pigeon.Messaging.Consuming.Dispatching;
 namespace SquirrelBox.Messaging.Pigeon;
 
 /// <summary>
-/// Pigeon consume execution interceptor that finalizes inline entries and stages deferred completion details for Mule.
+/// Finalizes inline entries, stages deferred completion details, and preserves externally reported failures.
 /// </summary>
 public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInterceptor
 {
@@ -27,32 +27,37 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        if (context.ExecutionSource == ConsumeExecutionSource.DeferredReplay)
-        {
-            var owner = _inbox.Current;
-            await next(context, cancellationToken);
-            if (owner is { OwnsCompletion: true } && ReferenceEquals(_inbox.Current, owner))
-                owner.PendingCompletion = CaptureCompletion(context);
-            return;
-        }
-
+        var deferred = context.ExecutionSource == ConsumeExecutionSource.DeferredReplay;
+        var ownedContext = _inbox.Current;
         try
         {
             await next(context, cancellationToken);
 
-            if (_inbox.Current is { OwnsCompletion: true } current &&
-                ReferenceEquals(_inbox.Current, current))
+            if (ownedContext is { OwnsCompletion: true } &&
+                ReferenceEquals(_inbox.Current, ownedContext))
             {
                 var completion = CaptureCompletion(context);
-                await _inbox.CompleteCurrentAsync(completion, cancellationToken);
+                if (deferred)
+                    ownedContext.PendingCompletion = completion;
+                else
+                    await _inbox.CompleteCurrentAsync(completion, cancellationToken);
             }
         }
         catch (Exception exception)
         {
-            if (_inbox.Current is { OwnsCompletion: true } current &&
-                ReferenceEquals(_inbox.Current, current))
+            var failure = InboxFailure.FromException(exception);
+            if ((!deferred || failure.IsReported) && ownedContext is { OwnsCompletion: true } &&
+                ReferenceEquals(_inbox.Current, ownedContext))
             {
-                await _inbox.FailCurrentAsync(exception, cancellationToken);
+                if (failure.IsReported)
+                {
+                    foreach (var item in context.ReplyMetadata)
+                        if (!string.Equals(item.Key, InboxFailure.ReportedFailureMetadataKey, StringComparison.OrdinalIgnoreCase))
+                            failure.Metadata[item.Key] = item.Value;
+                }
+                await _inbox.FailCurrentAsync(failure, cancellationToken);
+                if (failure.IsReported)
+                    return;
             }
 
             throw;

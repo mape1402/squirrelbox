@@ -266,7 +266,10 @@ public sealed class SquirrelBoxPigeonDecisionInterceptor : IConsumeDecisionInter
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         metadata?.WriteTo(result);
-        if (decision?.Action == InboxPolicyAction.Replay && decision.Entry?.Completion?.Metadata is { Count: > 0 } saved)
+        var saved = decision?.Entry?.FailureDetails?.IsReported == true
+            ? decision.Entry.FailureDetails.Metadata
+            : decision?.Entry?.Completion?.Metadata;
+        if (decision?.Action == InboxPolicyAction.Replay && saved is { Count: > 0 })
         {
             // Keep retained completion values separate from this delivery's identity.
             result["SquirrelBox.Inbox.Completion.Metadata.v1"] = JsonSerializer.Serialize(saved);
