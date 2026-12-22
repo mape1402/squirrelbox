@@ -40,7 +40,13 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
             if (_inbox.Current is { OwnsCompletion: true } current &&
                 ReferenceEquals(_inbox.Current, current))
             {
-                await _inbox.CompleteCurrentAsync(InboxCompletion.Empty, cancellationToken);
+                var completion = context.ReplyMetadata.Count == 0
+                    ? InboxCompletion.Empty
+                    : new InboxCompletion
+                    {
+                        Metadata = new Dictionary<string, string>(context.ReplyMetadata, StringComparer.OrdinalIgnoreCase)
+                    };
+                await _inbox.CompleteCurrentAsync(completion, cancellationToken);
             }
         }
         catch (Exception exception)
