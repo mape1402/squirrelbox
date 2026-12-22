@@ -3,7 +3,7 @@ using Pigeon.Messaging.Consuming.Dispatching;
 namespace SquirrelBox.Messaging.Pigeon;
 
 /// <summary>
-/// Pigeon consume execution interceptor that completes or fails inline inbox entries.
+/// Finalizes inline inbox entries and preserves externally reported failures during inline or deferred execution.
 /// </summary>
 public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInterceptor
 {
@@ -27,18 +27,14 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        if (context.ExecutionSource == ConsumeExecutionSource.DeferredReplay)
-        {
-            await next(context, cancellationToken);
-            return;
-        }
-
+        var deferred = context.ExecutionSource == ConsumeExecutionSource.DeferredReplay;
+        var ownedContext = _inbox.Current;
         try
         {
             await next(context, cancellationToken);
 
-            if (_inbox.Current is { OwnsCompletion: true } current &&
-                ReferenceEquals(_inbox.Current, current))
+            if (!deferred && ownedContext is { OwnsCompletion: true } &&
+                ReferenceEquals(_inbox.Current, ownedContext))
             {
                 var completion = context.ReplyMetadata.Count == 0
                     ? InboxCompletion.Empty
@@ -51,10 +47,19 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
         }
         catch (Exception exception)
         {
-            if (_inbox.Current is { OwnsCompletion: true } current &&
-                ReferenceEquals(_inbox.Current, current))
+            var failure = InboxFailure.FromException(exception);
+            if ((!deferred || failure.IsReported) && ownedContext is { OwnsCompletion: true } &&
+                ReferenceEquals(_inbox.Current, ownedContext))
             {
-                await _inbox.FailCurrentAsync(exception, cancellationToken);
+                if (failure.IsReported)
+                {
+                    foreach (var item in context.ReplyMetadata)
+                        if (!string.Equals(item.Key, InboxFailure.ReportedFailureMetadataKey, StringComparison.OrdinalIgnoreCase))
+                            failure.Metadata[item.Key] = item.Value;
+                }
+                await _inbox.FailCurrentAsync(failure, cancellationToken);
+                if (failure.IsReported)
+                    return;
             }
 
             throw;

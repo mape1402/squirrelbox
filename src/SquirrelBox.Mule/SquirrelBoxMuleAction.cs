@@ -34,6 +34,12 @@ public abstract class SquirrelBoxMuleAction<TPayload> : IMuleAction<TPayload>
             cancellationToken);
         var squirrelContext = new SquirrelBoxMuleActionContext<TPayload>(inboxContext, context);
 
+        if (inboxContext.Entry.Status == InboxStatus.Failed && inboxContext.Entry.FailureDetails?.IsReported == true)
+        {
+            _inbox.ReleaseCurrent();
+            return;
+        }
+
         try
         {
             await ExecuteInboxAsync(squirrelContext, cancellationToken);
@@ -49,10 +55,12 @@ public abstract class SquirrelBoxMuleAction<TPayload> : IMuleAction<TPayload>
             if (ReferenceEquals(_inbox.Current, inboxContext))
             {
                 var failure = InboxFailure.FromException(exception);
-                if (IsTerminalAttempt(context))
+                if (failure.IsReported || IsTerminalAttempt(context))
                     await _inbox.FailCurrentAsync(failure, cancellationToken);
                 else
                     await _inbox.RetryCurrentAsync(failure, cancellationToken);
+                if (failure.IsReported)
+                    return;
             }
 
             throw;

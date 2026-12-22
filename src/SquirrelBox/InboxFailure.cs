@@ -5,6 +5,13 @@ namespace SquirrelBox;
 /// </summary>
 public sealed class InboxFailure
 {
+    /// <summary>Identifies a locally reported failure whose retries have an external owner.</summary>
+    public const string ReportedFailureMetadataKey = "SquirrelBox.Inbox.ReportedFailure.v1";
+
+    /// <summary>Gets whether this failure was reported and has an external retry owner.</summary>
+    public bool IsReported => Metadata is not null && Metadata.TryGetValue(ReportedFailureMetadataKey, out var owner)
+        && !string.IsNullOrWhiteSpace(owner);
+
     /// <summary>
     /// Gets the failure type.
     /// </summary>
@@ -34,11 +41,17 @@ public sealed class InboxFailure
     {
         ArgumentNullException.ThrowIfNull(exception);
 
-        return new InboxFailure
+        var owner = exception.Data[ReportedFailureMetadataKey] as string;
+        var reported = !string.IsNullOrWhiteSpace(owner) && exception.InnerException is not null;
+        var original = reported ? exception.InnerException : exception;
+        var failure = new InboxFailure
         {
-            ErrorType = exception.GetType().FullName,
-            ErrorMessage = exception.Message,
-            Details = exception.ToString()
+            ErrorType = original.GetType().FullName,
+            ErrorMessage = original.Message,
+            Details = original.ToString()
         };
+        if (reported)
+            failure.Metadata[ReportedFailureMetadataKey] = owner;
+        return failure;
     }
 }
