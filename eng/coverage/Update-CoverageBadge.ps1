@@ -2,7 +2,8 @@ param(
     [string] $CoverageRoot = "TestResults",
     [string] $BadgePath = "assets/coverage-badge.json",
     [decimal] $MinimumLineCoverage = 99,
-    [decimal] $MinimumBranchCoverage = 99
+    [decimal] $MinimumBranchCoverage = 99,
+    [string] $SummaryPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -56,6 +57,23 @@ $branchCovered = ($branchCoveredBySourceLine.Values | Measure-Object -Sum).Sum
 $linePercent = if ($lineValid -eq 0) { [decimal] 100 } else { [math]::Round(($lineCovered / $lineValid) * 100, 2) }
 $branchPercent = if ($branchValid -eq 0) { [decimal] 100 } else { [math]::Round(($branchCovered / $branchValid) * 100, 2) }
 
+if ($SummaryPath) {
+    $directory = Split-Path -Parent $SummaryPath
+    if ($directory) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    $lineRate = $linePercent / 100
+    $branchRate = $branchPercent / 100
+    $summary = [xml] '<coverage />'
+    $summary.DocumentElement.SetAttribute("line-rate", $lineRate.ToString([Globalization.CultureInfo]::InvariantCulture))
+    $summary.DocumentElement.SetAttribute("branch-rate", $branchRate.ToString([Globalization.CultureInfo]::InvariantCulture))
+    $summary.DocumentElement.SetAttribute("lines-covered", [string] $lineCovered)
+    $summary.DocumentElement.SetAttribute("lines-valid", [string] $lineValid)
+    $summary.DocumentElement.SetAttribute("branches-covered", [string] $branchCovered)
+    $summary.DocumentElement.SetAttribute("branches-valid", [string] $branchValid)
+    $summary.Save([IO.Path]::GetFullPath($SummaryPath))
+}
+
 $coveragePercent = [math]::Min($linePercent, $branchPercent)
 
 $color = if ($coveragePercent -ge 99) {
@@ -99,3 +117,4 @@ if ($linePercent -lt $MinimumLineCoverage) {
 if ($branchPercent -lt $MinimumBranchCoverage) {
     throw ("Branch coverage {0:N2}% is below the required {1:N2}%." -f $branchPercent, $MinimumBranchCoverage)
 }
+
