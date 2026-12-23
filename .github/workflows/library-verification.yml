@@ -1,0 +1,86 @@
+name: Verify SquirrelBox
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      verify-release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: squirrelbox-verification-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SQUIRRELBOX_SQLSERVER: Server=localhost,1433;Database=SquirrelBoxTests;User Id=sa;Password=SquirrelBox_12345!;TrustServerCertificate=True;Encrypt=False
+      PACKAGE_VERSION: ${{ !inputs.verify-release && format('0.0.0-verify.{0}.{1}', github.run_id, github.run_attempt) || '' }}
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: SquirrelBox_12345!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "bash -c '</dev/tcp/localhost/1433' || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.405
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record toolchain
+        run: dotnet --info
+      - name: Verify read-only release guard
+        run: python -B -m unittest discover -s eng/tests -v
+      - name: Restore with complete NuGet audit
+        if: ${{ !inputs.verify-release }}
+        run: python eng/verify.py restore
+      - name: Build every solution project
+        if: ${{ !inputs.verify-release }}
+        run: python eng/verify.py build
+      - name: Run analyzers and audit the restored dependency scope
+        if: ${{ !inputs.verify-release }}
+        run: |
+          python eng/verify.py analyzers
+          python eng/audit.py
+      - name: Run all test suites and enforce the original merged coverage gate
+        if: ${{ !inputs.verify-release }}
+        run: python eng/verify.py test
+      - name: Verify release branch, marker, and source
+        if: inputs.verify-release
+        run: python eng/release_verify.py
+      - name: Retain verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/coverage/
+            artifacts/test-results/
+            artifacts/security/
+          if-no-files-found: warn

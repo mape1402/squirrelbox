@@ -1,0 +1,99 @@
+{
+  "packages": [
+    {
+      "id": "SquirrelBox.AspNetCore.Dashboard",
+      "project": "src/SquirrelBox.AspNetCore.Dashboard/SquirrelBox.AspNetCore.Dashboard.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox.AspNetCore",
+      "project": "src/SquirrelBox.AspNetCore/SquirrelBox.AspNetCore.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox.EntityFrameworkCore",
+      "project": "src/SquirrelBox.EntityFrameworkCore/SquirrelBox.EntityFrameworkCore.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox.InMemory",
+      "project": "src/SquirrelBox.InMemory/SquirrelBox.InMemory.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox.Messaging.Pigeon",
+      "project": "src/SquirrelBox.Messaging.Pigeon/SquirrelBox.Messaging.Pigeon.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox.Messaging",
+      "project": "src/SquirrelBox.Messaging/SquirrelBox.Messaging.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox.Mule",
+      "project": "src/SquirrelBox.Mule/SquirrelBox.Mule.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "SquirrelBox",
+      "project": "src/SquirrelBox/SquirrelBox.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    }
+  ],
+  "excludedProjects": [
+    "samples/SquirrelBox.Sample/SquirrelBox.Sample.csproj",
+    "tests/SquirrelBox.AspNetCore.Tests/SquirrelBox.AspNetCore.Tests.csproj",
+    "tests/SquirrelBox.EntityFrameworkCore.Tests/SquirrelBox.EntityFrameworkCore.Tests.csproj",
+    "tests/SquirrelBox.InMemory.Tests/SquirrelBox.InMemory.Tests.csproj",
+    "tests/SquirrelBox.Messaging.Tests/SquirrelBox.Messaging.Tests.csproj",
+    "tests/SquirrelBox.Mule.Tests/SquirrelBox.Mule.Tests.csproj",
+    "tests/SquirrelBox.Tests/SquirrelBox.Tests.csproj"
+  ],
+  "coverage": {
+    "lineMinimum": 100,
+    "branchMinimum": 100,
+    "baselineEvidence": "Original solution-wide native PowerShell Cobertura merge and 100% line and branch gates; SQUIRRELBOX_SQLSERVER from the original SQL Server service; full existing coverlet.runsettings exclusions and all existing test projects. EC-356.",
+    "report": "artifacts/coverage/coverage.cobertura.xml"
+  }
+}
