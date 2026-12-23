@@ -12,6 +12,7 @@ using Ulid = System.Ulid;
 
 namespace SquirrelBox.Messaging.Tests;
 
+/// <summary>Verifies Pigeon inbox decision, execution, and completion behavior.</summary>
 public sealed class SquirrelBoxPigeonInterceptorTests
 {
     [Fact]
@@ -310,6 +311,35 @@ public sealed class SquirrelBoxPigeonInterceptorTests
 
         Assert.Equal(InboxStatus.Completed, entry.Status);
         Assert.Null(inbox.Current);
+    }
+
+    [Fact]
+    public async Task ExecutionInterceptor_retains_reply_metadata_for_duplicate_replay()
+    {
+        using var provider = CreateProvider();
+        using (var firstScope = provider.CreateScope())
+        {
+            var decision = ActivatorUtilities.CreateInstance<SquirrelBoxPigeonDecisionInterceptor>(firstScope.ServiceProvider);
+            var execution = ActivatorUtilities.CreateInstance<SquirrelBoxPigeonExecutionInterceptor>(firstScope.ServiceProvider);
+            var context = CreateContext(firstScope.ServiceProvider);
+            await decision.InterceptAsync(context);
+            await execution.InvokeAsync(context, (delivery, _) =>
+            {
+                delivery.ReplyMetadata["application.response"] = "{\"total\":42}";
+                return ValueTask.CompletedTask;
+            });
+            context.ReplyMetadata["application.response"] = "modified after completion";
+        }
+
+        using var duplicateScope = provider.CreateScope();
+        var duplicate = ActivatorUtilities.CreateInstance<SquirrelBoxPigeonDecisionInterceptor>(duplicateScope.ServiceProvider);
+        var replay = await duplicate.InterceptAsync(CreateContext(duplicateScope.ServiceProvider));
+
+        Assert.Equal(PigeonConsumeDecision.AckAndSkip, replay.Decision);
+        Assert.Equal(PigeonConsumeOutcomeKind.AlreadyProcessed, replay.Outcome.Kind);
+        var retained = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+            replay.Metadata["SquirrelBox.Inbox.Completion.Metadata.v1"]);
+        Assert.Equal("{\"total\":42}", retained["application.response"]);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using Pigeon.Messaging.Consuming.Dispatching;
 using Pigeon.Messaging.Contracts;
 using SquirrelBox.Messaging;
 using SquirrelBox.Mule;
+using System.Text.Json;
 
 namespace SquirrelBox.Messaging.Pigeon;
 
@@ -235,7 +236,7 @@ public sealed class SquirrelBoxPigeonDecisionInterceptor : IConsumeDecisionInter
                     }
                     : null
             },
-            Metadata = CreateDecisionMetadata(_metadataEnricher.Create(_inbox.LastContext?.Identity))
+            Metadata = CreateDecisionMetadata(_metadataEnricher.Create(_inbox.LastContext?.Identity), decision)
         };
     }
 
@@ -259,10 +260,20 @@ public sealed class SquirrelBoxPigeonDecisionInterceptor : IConsumeDecisionInter
         metadata?.WriteTo(context.ReplyHeaders);
     }
 
-    private static IReadOnlyDictionary<string, string> CreateDecisionMetadata(SquirrelBoxMessageMetadata metadata)
+    private static IReadOnlyDictionary<string, string> CreateDecisionMetadata(
+        SquirrelBoxMessageMetadata metadata,
+        InboxDecision decision = null)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         metadata?.WriteTo(result);
+        var saved = decision?.Entry?.FailureDetails?.IsReported == true
+            ? decision.Entry.FailureDetails.Metadata
+            : decision?.Entry?.Completion?.Metadata;
+        if (decision?.Action == InboxPolicyAction.Replay && saved is { Count: > 0 })
+        {
+            // Keep retained completion values separate from this delivery's identity.
+            result["SquirrelBox.Inbox.Completion.Metadata.v1"] = JsonSerializer.Serialize(saved);
+        }
 
         return result;
     }
