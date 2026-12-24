@@ -38,5 +38,40 @@ public sealed class ReportedFailurePersistenceTests
             second.ServiceProvider.GetRequiredService<IInboxPolicyResolver>().Resolve(duplicate).Action);
     }
 
+    [Fact]
+    public async Task Fresh_context_reopens_failed_row_without_failure_details()
+    {
+        var services = new ServiceCollection();
+        var databaseName = "legacy-failure-" + Guid.NewGuid();
+        services.AddDbContext<TestDbContext>(options => options.UseInMemoryDatabase(databaseName));
+        services.AddSquirrelBox().UseEntityFrameworkInbox<TestDbContext>();
+        using var provider = services.BuildServiceProvider();
+        var now = DateTimeOffset.UtcNow;
+        var entry = new InboxEntry
+        {
+            Id = System.Ulid.NewUlid(), Source = "test", Operation = "business", IdempotencyKey = "legacy",
+            Status = InboxStatus.Started, CreatedOnUtc = now, UpdatedOnUtc = now,
+            CompletedLock = InboxCompletedLockMode.Forever, ExpiresOnUtc = now.AddHours(1)
+        };
+        using (var first = provider.CreateScope())
+        {
+            var store = first.ServiceProvider.GetRequiredService<IInboxStore>();
+            await store.TryOpenAsync(entry);
+            await store.MarkFailedAsync(entry.Id, null, now);
+        }
+
+        using var second = provider.CreateScope();
+        var reopened = await second.ServiceProvider.GetRequiredService<IInboxStore>().TryOpenAsync(new InboxEntry
+        {
+            Id = System.Ulid.NewUlid(), Source = entry.Source, Operation = entry.Operation,
+            IdempotencyKey = entry.IdempotencyKey, Status = InboxStatus.Started,
+            CreatedOnUtc = now.AddMinutes(1), UpdatedOnUtc = now.AddMinutes(1)
+        });
+
+        Assert.Equal(InboxOpenState.Opened, reopened.State);
+        Assert.Equal(entry.Id, reopened.Entry.Id);
+        Assert.Equal(InboxStatus.Started, reopened.Entry.Status);
+    }
+
     private sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options);
 }

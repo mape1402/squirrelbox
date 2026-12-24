@@ -47,18 +47,22 @@ public sealed class ReportedFailureMuleTests
         inbox.Received(1).ReleaseCurrent();
     }
 
-    [Fact]
-    public async Task Unreported_failure_retains_nonterminal_mule_retry()
+    [Theory]
+    [InlineData(InboxStatus.Started)]
+    [InlineData(InboxStatus.Failed)]
+    public async Task Unreported_failure_retains_nonterminal_mule_retry(InboxStatus status)
     {
         var inbox = Substitute.For<IInboxService>();
-        var entry = new InboxContext(new InboxEntry { Id = System.Ulid.NewUlid() }, "mule", true);
+        var entry = new InboxContext(new InboxEntry { Id = System.Ulid.NewUlid(), Status = status }, "mule", true);
         inbox.ContinueAsync(entry.Entry.Id, "mule", true, Arg.Any<CancellationToken>()).Returns(entry);
         inbox.Current.Returns(entry);
         var error = new IOException("Publication failed.");
+        var action = new TestAction(inbox, error);
 
-        Assert.Same(error, await Assert.ThrowsAsync<IOException>(() => new TestAction(inbox, error)
-            .ExecuteAsync(Context(entry.Entry.Id), CancellationToken.None).AsTask()));
+        Assert.Same(error, await Assert.ThrowsAsync<IOException>(() =>
+            action.ExecuteAsync(Context(entry.Entry.Id), CancellationToken.None).AsTask()));
 
+        Assert.Equal(1, action.Calls);
         await inbox.Received(1).RetryCurrentAsync(Arg.Is<InboxFailure>(failure => !failure.IsReported), Arg.Any<CancellationToken>());
     }
 

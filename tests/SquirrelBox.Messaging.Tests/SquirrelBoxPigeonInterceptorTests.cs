@@ -293,7 +293,7 @@ public sealed class SquirrelBoxPigeonInterceptorTests
     }
 
     [Fact]
-    public async Task ExecutionInterceptor_completes_inbox_after_successful_handler()
+    public async Task ExecutionInterceptor_completes_inbox_without_reply_metadata()
     {
         using var provider = CreateProvider();
         using var scope = provider.CreateScope();
@@ -303,6 +303,7 @@ public sealed class SquirrelBoxPigeonInterceptorTests
 
         await decision.InterceptAsync(context);
         var entryId = scope.ServiceProvider.GetRequiredService<IInboxService>().Current.Entry.Id;
+        context.ReplyMetadata.Clear();
 
         await execution.InvokeAsync(context, (_, _) => ValueTask.CompletedTask);
 
@@ -310,11 +311,14 @@ public sealed class SquirrelBoxPigeonInterceptorTests
         var entry = await inbox.GetAsync(entryId);
 
         Assert.Equal(InboxStatus.Completed, entry.Status);
+        Assert.Empty(entry.Completion.Metadata);
         Assert.Null(inbox.Current);
     }
 
-    [Fact]
-    public async Task ExecutionInterceptor_retains_reply_metadata_for_duplicate_replay()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecutionInterceptor_retains_reply_metadata_for_duplicate_replay(bool reported)
     {
         using var provider = CreateProvider();
         using (var firstScope = provider.CreateScope())
@@ -326,6 +330,12 @@ public sealed class SquirrelBoxPigeonInterceptorTests
             await execution.InvokeAsync(context, (delivery, _) =>
             {
                 delivery.ReplyMetadata["application.response"] = "{\"total\":42}";
+                if (reported)
+                {
+                    var exception = new Exception("Reported", new InvalidOperationException("Business failed."));
+                    exception.Data[InboxFailure.ReportedFailureMetadataKey] = "Orchestrator";
+                    throw exception;
+                }
                 return ValueTask.CompletedTask;
             });
             context.ReplyMetadata["application.response"] = "modified after completion";
@@ -340,6 +350,8 @@ public sealed class SquirrelBoxPigeonInterceptorTests
         var retained = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
             replay.Metadata["SquirrelBox.Inbox.Completion.Metadata.v1"]);
         Assert.Equal("{\"total\":42}", retained["application.response"]);
+        if (reported)
+            Assert.Equal("Orchestrator", retained[InboxFailure.ReportedFailureMetadataKey]);
     }
 
     [Fact]

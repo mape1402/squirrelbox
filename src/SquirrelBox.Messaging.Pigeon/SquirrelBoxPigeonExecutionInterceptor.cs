@@ -48,21 +48,20 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
         catch (Exception exception)
         {
             var failure = InboxFailure.FromException(exception);
-            if ((!deferred || failure.IsReported) && ownedContext is { OwnsCompletion: true } &&
-                ReferenceEquals(_inbox.Current, ownedContext))
+            if ((deferred && !failure.IsReported) || ownedContext is not { OwnsCompletion: true } ||
+                !ReferenceEquals(_inbox.Current, ownedContext))
+                throw;
+
+            if (failure.IsReported)
             {
-                if (failure.IsReported)
-                {
-                    foreach (var item in context.ReplyMetadata)
-                        if (!string.Equals(item.Key, InboxFailure.ReportedFailureMetadataKey, StringComparison.OrdinalIgnoreCase))
-                            failure.Metadata[item.Key] = item.Value;
-                }
-                await _inbox.FailCurrentAsync(failure, cancellationToken);
-                if (failure.IsReported)
-                    return;
+                foreach (var item in context.ReplyMetadata)
+                    if (!string.Equals(item.Key, InboxFailure.ReportedFailureMetadataKey, StringComparison.OrdinalIgnoreCase))
+                        failure.Metadata[item.Key] = item.Value;
             }
 
-            throw;
+            await _inbox.FailCurrentAsync(failure, cancellationToken);
+            if (!failure.IsReported)
+                throw;
         }
     }
 }

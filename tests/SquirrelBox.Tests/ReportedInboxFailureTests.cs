@@ -52,15 +52,23 @@ public sealed class ReportedInboxFailureTests
         Assert.False(decision.ShouldExecute);
     }
 
-    [Fact]
-    public void Unreported_failed_duplicate_keeps_configured_consumer_retry()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Unreported_failed_duplicate_keeps_configured_consumer_retry(bool hasEntry, bool hasFailureDetails)
     {
         var resolver = new DefaultInboxPolicyResolver(Options.Create(new SquirrelBoxOptions()));
+        var entry = hasEntry ? new InboxEntry
+        {
+            Status = InboxStatus.Failed,
+            FailureDetails = hasFailureDetails ? new InboxFailure() : null
+        } : null;
 
-        var decision = resolver.Resolve(new InboxOpenResult(InboxOpenState.DuplicateFailed,
-            entry: new InboxEntry { Status = InboxStatus.Failed, FailureDetails = new InboxFailure() }));
+        var decision = resolver.Resolve(new InboxOpenResult(InboxOpenState.DuplicateFailed, entry: entry));
 
         Assert.Equal(InboxPolicyAction.Retry, decision.Action);
+        Assert.True(decision.ShouldExecute);
     }
 
     [Fact]
