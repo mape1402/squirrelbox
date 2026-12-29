@@ -343,6 +343,43 @@ public sealed class SquirrelBoxPigeonInterceptorTests
     }
 
     [Fact]
+    public async Task ExecutionInterceptor_completes_with_empty_snapshot_when_reply_metadata_is_empty()
+    {
+        var inbox = Substitute.For<IInboxService>();
+        inbox.Current.Returns(new InboxContext(new InboxEntry(), "owned", ownsCompletion: true));
+        var execution = new SquirrelBoxPigeonExecutionInterceptor(inbox);
+        var context = new ConsumeContext();
+
+        await execution.InvokeAsync(context, (_, _) => ValueTask.CompletedTask);
+
+        await inbox.Received(1).CompleteCurrentAsync(InboxCompletion.Empty, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void DecisionInterceptor_does_not_publish_empty_completion_metadata_on_replay(int missingPart)
+    {
+        var method = typeof(SquirrelBoxPigeonDecisionInterceptor).GetMethod(
+            "CreateDecisionMetadata", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var entry = missingPart switch
+        {
+            0 => null,
+            1 => new InboxEntry(),
+            2 => new InboxEntry { Completion = new InboxCompletion { Metadata = null } },
+            _ => new InboxEntry { Completion = new InboxCompletion() }
+        };
+        var decision = new InboxDecision(InboxOpenState.DuplicateCompleted, InboxPolicyAction.Replay,
+            entry);
+
+        var metadata = (IReadOnlyDictionary<string, string>)method.Invoke(null, [null, decision])!;
+
+        Assert.DoesNotContain("SquirrelBox.Inbox.Completion.Metadata.v1", metadata.Keys);
+    }
+
+    [Fact]
     public async Task ExecutionInterceptor_fails_inbox_when_handler_throws()
     {
         using var provider = CreateProvider();
