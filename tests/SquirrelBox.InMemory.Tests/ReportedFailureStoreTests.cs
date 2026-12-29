@@ -46,6 +46,25 @@ public sealed class ReportedFailureStoreTests
         Assert.Equal(InboxOpenState.PayloadConflict, (await store.TryOpenAsync(changed)).State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_entry_without_reported_details_reopens_for_retry(bool expired)
+    {
+        var store = new InMemoryInboxStore();
+        var now = DateTimeOffset.UtcNow;
+        var first = Entry(now.AddMinutes(-2));
+        first.ExpiresOnUtc = expired ? now.AddMinutes(-1) : now.AddHours(1);
+        first.CompletedLock = InboxCompletedLockMode.Forever;
+        await store.TryOpenAsync(first);
+        await store.MarkFailedAsync(first.Id, null, now.AddMinutes(-1));
+
+        var duplicate = await store.TryOpenAsync(Entry(now));
+
+        Assert.Equal(InboxOpenState.Opened, duplicate.State);
+        Assert.Equal(InboxStatus.Started, duplicate.Entry.Status);
+    }
+
     private static InboxEntry Entry(DateTimeOffset now) => new()
     {
         Id = System.Ulid.NewUlid(), Source = "test", Operation = "business", IdempotencyKey = "key",

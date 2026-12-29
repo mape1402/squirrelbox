@@ -62,6 +62,24 @@ public sealed class ReportedFailureMuleTests
         await inbox.Received(1).RetryCurrentAsync(Arg.Is<InboxFailure>(failure => !failure.IsReported), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Failed_entry_without_reported_details_runs_the_mule_action()
+    {
+        var inbox = Substitute.For<IInboxService>();
+        var entry = new InboxContext(new InboxEntry
+        {
+            Id = System.Ulid.NewUlid(), Status = InboxStatus.Failed
+        }, "mule", true);
+        inbox.ContinueAsync(entry.Entry.Id, "mule", true, Arg.Any<CancellationToken>()).Returns(entry);
+        inbox.Current.Returns(entry);
+        var action = new TestAction(inbox, new IOException("Retry work."));
+
+        await Assert.ThrowsAsync<IOException>(() => action.ExecuteAsync(Context(entry.Entry.Id), CancellationToken.None).AsTask());
+
+        Assert.Equal(1, action.Calls);
+        await inbox.Received(1).RetryCurrentAsync(Arg.Any<InboxFailure>(), Arg.Any<CancellationToken>());
+    }
+
     private static MuleActionContext<string> Context(System.Ulid id) => new(
         new DurableAction
         {

@@ -63,4 +63,21 @@ public sealed class ReportedFailureExecutionTests
 
         await inbox.DidNotReceive().FailCurrentAsync(Arg.Any<InboxFailure>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task Reported_failure_does_not_acknowledge_a_replaced_inbox_context()
+    {
+        var inbox = Substitute.For<IInboxService>();
+        var originalContext = new InboxContext(new InboxEntry(), "first", true);
+        var replacementContext = new InboxContext(new InboxEntry(), "second", true);
+        inbox.Current.Returns(originalContext, replacementContext);
+        var reported = new Exception("Reported", new InvalidOperationException("Business failed."));
+        reported.Data[InboxFailure.ReportedFailureMetadataKey] = "Orchestrator";
+
+        var error = await Assert.ThrowsAsync<Exception>(() => new SquirrelBoxPigeonExecutionInterceptor(inbox)
+            .InvokeAsync(new ConsumeContext(), (_, _) => throw reported).AsTask());
+
+        Assert.Same(reported, error);
+        await inbox.DidNotReceive().FailCurrentAsync(Arg.Any<InboxFailure>(), Arg.Any<CancellationToken>());
+    }
 }
