@@ -313,6 +313,21 @@ public sealed class SquirrelBoxPigeonInterceptorTests
         Assert.Null(inbox.Current);
     }
 
+    /// <summary>Completion without a reply retains an empty completion record.</summary>
+    [Fact]
+    public async Task ExecutionInterceptor_completes_without_reply_metadata()
+    {
+        var inbox = Substitute.For<IInboxService>();
+        var current = new InboxContext(new InboxEntry(), "current", ownsCompletion: true);
+        inbox.Current.Returns(current);
+        var execution = new SquirrelBoxPigeonExecutionInterceptor(inbox);
+
+        await execution.InvokeAsync(new ConsumeContext(), (_, _) => ValueTask.CompletedTask);
+
+        await inbox.Received(1).CompleteCurrentAsync(
+            InboxCompletion.Empty, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task ExecutionInterceptor_retains_reply_metadata_for_duplicate_replay()
     {
@@ -572,6 +587,23 @@ public sealed class SquirrelBoxPigeonInterceptorTests
             [new InboxDecision(InboxOpenState.DuplicateCompleted, InboxPolicyAction.Replay, inbox.LastContext.Entry)])!;
 
         Assert.Equal("last-key", ReadSquirrelBoxMetadata(result.Metadata).IdempotencyKey);
+    }
+
+    /// <summary>A replay without a retained entry never invents completion metadata.</summary>
+    [Fact]
+    public void DecisionInterceptor_replay_without_entry_has_no_retained_completion()
+    {
+        using var provider = CreateProvider();
+        using var scope = provider.CreateScope();
+        var interceptor = ActivatorUtilities.CreateInstance<SquirrelBoxPigeonDecisionInterceptor>(scope.ServiceProvider);
+        var method = typeof(SquirrelBoxPigeonDecisionInterceptor).GetMethod(
+            "MapDecision", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        var result = (PigeonConsumeDecisionResult)method.Invoke(interceptor,
+            [new InboxDecision(InboxOpenState.DuplicateCompleted, InboxPolicyAction.Replay, null)])!;
+
+        Assert.Equal(PigeonConsumeOutcomeKind.AlreadyProcessed, result.Outcome.Kind);
+        Assert.False(result.Metadata.ContainsKey("SquirrelBox.Inbox.Completion.Metadata.v1"));
     }
 
     [Fact]
