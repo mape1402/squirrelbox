@@ -63,6 +63,19 @@ public sealed class ReportedInboxFailureTests
         Assert.Equal(InboxPolicyAction.Retry, decision.Action);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Missing_failure_details_do_not_claim_external_retry_ownership(bool hasEntry)
+    {
+        var resolver = new DefaultInboxPolicyResolver(Options.Create(new SquirrelBoxOptions()));
+        var entry = hasEntry ? new InboxEntry { Status = InboxStatus.Failed } : null;
+
+        var decision = resolver.Resolve(new InboxOpenResult(InboxOpenState.DuplicateFailed, entry: entry));
+
+        Assert.Equal(InboxPolicyAction.Retry, decision.Action);
+    }
+
     [Fact]
     public void Payload_conflict_is_not_hidden_by_a_previously_reported_failure()
     {

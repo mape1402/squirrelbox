@@ -38,5 +38,34 @@ public sealed class ReportedFailurePersistenceTests
             second.ServiceProvider.GetRequiredService<IInboxPolicyResolver>().Resolve(duplicate).Action);
     }
 
+    [Fact]
+    public async Task Failed_row_without_reported_details_reopens_for_retry()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<TestDbContext>(options => options.UseInMemoryDatabase("unreported-" + Guid.NewGuid()));
+        services.AddSquirrelBox().UseEntityFrameworkInbox<TestDbContext>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+        var now = DateTimeOffset.UtcNow;
+        var entry = new InboxEntry
+        {
+            Id = System.Ulid.NewUlid(), Source = "test", Operation = "business", IdempotencyKey = "key",
+            Status = InboxStatus.Started, CreatedOnUtc = now.AddMinutes(-2), UpdatedOnUtc = now.AddMinutes(-2),
+            ExpiresOnUtc = now.AddHours(1), CompletedLock = InboxCompletedLockMode.Forever
+        };
+        await store.TryOpenAsync(entry);
+        await store.MarkFailedAsync(entry.Id, null, now.AddMinutes(-1));
+
+        var duplicate = await store.TryOpenAsync(new InboxEntry
+        {
+            Id = System.Ulid.NewUlid(), Source = "test", Operation = "business", IdempotencyKey = "key",
+            Status = InboxStatus.Started, CreatedOnUtc = now, UpdatedOnUtc = now
+        });
+
+        Assert.Equal(InboxOpenState.Opened, duplicate.State);
+        Assert.Equal(InboxStatus.Started, duplicate.Entry.Status);
+    }
+
     private sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options);
 }

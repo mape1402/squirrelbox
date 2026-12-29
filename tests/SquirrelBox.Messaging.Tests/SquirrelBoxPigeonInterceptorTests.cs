@@ -606,6 +606,29 @@ public sealed class SquirrelBoxPigeonInterceptorTests
         Assert.False(result.Metadata.ContainsKey("SquirrelBox.Inbox.Completion.Metadata.v1"));
     }
 
+    /// <summary>A reported failure replays its retained details without changing the delivery identity.</summary>
+    [Fact]
+    public void DecisionInterceptor_replays_reported_failure_metadata()
+    {
+        using var provider = CreateProvider();
+        using var scope = provider.CreateScope();
+        var interceptor = ActivatorUtilities.CreateInstance<SquirrelBoxPigeonDecisionInterceptor>(scope.ServiceProvider);
+        var method = typeof(SquirrelBoxPigeonDecisionInterceptor).GetMethod(
+            "MapDecision", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var failure = new InboxFailure();
+        failure.Metadata[InboxFailure.ReportedFailureMetadataKey] = "Orchestrator";
+        failure.Metadata["response"] = "retained";
+        var entry = new InboxEntry { Status = InboxStatus.Failed, FailureDetails = failure };
+
+        var result = (PigeonConsumeDecisionResult)method.Invoke(interceptor,
+            [new InboxDecision(InboxOpenState.DuplicateFailed, InboxPolicyAction.Replay, entry)])!;
+
+        Assert.Equal(PigeonConsumeOutcomeKind.AlreadyProcessed, result.Outcome.Kind);
+        var json = result.Metadata["SquirrelBox.Inbox.Completion.Metadata.v1"];
+        Assert.Contains("retained", json, StringComparison.Ordinal);
+        Assert.Contains("Orchestrator", json, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void DecisionInterceptor_with_version_creates_empty_header_and_metadata_dictionaries()
     {
