@@ -645,6 +645,61 @@ public sealed class SquirrelBoxPigeonInterceptorTests
         Assert.NotNull(inbox.Current);
     }
 
+    [Theory]
+    [InlineData("none")]
+    [InlineData("borrowed")]
+    [InlineData("replaced")]
+    public async Task DeferredExecution_only_stages_completion_for_its_original_owner(string mode)
+    {
+        var inbox = Substitute.For<IInboxService>();
+        var owner = mode == "none" ? null : new InboxContext(new InboxEntry(), "first", ownsCompletion: mode != "borrowed");
+        var replacement = new InboxContext(new InboxEntry(), "replacement", ownsCompletion: true);
+        inbox.Current.Returns(owner, mode == "replaced" ? replacement : owner);
+        var context = new ConsumeContext { ExecutionSource = ConsumeExecutionSource.DeferredReplay };
+        context.ReplyMetadata["application.response"] = "original";
+        await new SquirrelBoxPigeonExecutionInterceptor(inbox).InvokeAsync(context, (_, _) => ValueTask.CompletedTask);
+        if (owner is not null) Assert.Null(owner.PendingCompletion);
+        Assert.Null(replacement.PendingCompletion);
+        await inbox.DidNotReceive().CompleteCurrentAsync(Arg.Any<InboxCompletion>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PigeonMuleAction_persists_a_snapshot_of_deferred_reply_metadata()
+    {
+        using var provider = CreateProvider();
+        Ulid entryId;
+        using (var scope = provider.CreateScope())
+        {
+            var inbox = scope.ServiceProvider.GetRequiredService<IInboxService>();
+            var opened = await inbox.OpenOrContinueAsync(InboxOpenRequest.For("pigeon", "orders", "pigeon-key", new OrderMessage("order-1"),
+                executionMode: InboxExecutionMode.Deferred));
+            entryId = opened.Entry.Id;
+            inbox.ReleaseCurrent();
+        }
+        using (var worker = provider.CreateScope())
+        {
+            var inbox = worker.ServiceProvider.GetRequiredService<IInboxService>();
+            var invoker = worker.ServiceProvider.GetRequiredService<FakePigeonConsumerInvoker>();
+            invoker.OnInvoke = async (_, cancellationToken) =>
+            {
+                var context = CreateContext(worker.ServiceProvider, ConsumeExecutionSource.DeferredReplay);
+                var execution = ActivatorUtilities.CreateInstance<SquirrelBoxPigeonExecutionInterceptor>(worker.ServiceProvider);
+                await execution.InvokeAsync(context, (delivery, _) =>
+                {
+                    delivery.ReplyMetadata["application.response"] = "original";
+                    return ValueTask.CompletedTask;
+                }, cancellationToken);
+                context.ReplyMetadata["application.response"] = "changed after execution";
+                Assert.Equal(InboxStatus.Started, (await inbox.GetAsync(entryId)).Status);
+            };
+            await new SquirrelBoxPigeonMuleAction(inbox, invoker).ExecuteAsync(CreateMuleContext(worker.ServiceProvider, entryId), CancellationToken.None);
+        }
+        using var verify = provider.CreateScope();
+        var entry = await verify.ServiceProvider.GetRequiredService<IInboxService>().GetAsync(entryId);
+        Assert.Equal(InboxStatus.Completed, entry.Status);
+        Assert.Equal("original", entry.Completion.Metadata["application.response"]);
+    }
+
     [Fact]
     public async Task PigeonMuleAction_continues_inbox_invokes_consumer_and_completes_entry()
     {
@@ -899,13 +954,14 @@ public sealed class SquirrelBoxPigeonInterceptorTests
     private sealed class FakePigeonConsumerInvoker : IPigeonConsumerInvoker
     {
         public List<PigeonConsumeEnvelope> Envelopes { get; } = [];
+        public Func<PigeonConsumeEnvelope, CancellationToken, ValueTask> OnInvoke { get; set; }
 
         public ValueTask InvokeAsync(
             PigeonConsumeEnvelope envelope,
             CancellationToken cancellationToken = default)
         {
             Envelopes.Add(envelope);
-            return ValueTask.CompletedTask;
+            return OnInvoke?.Invoke(envelope, cancellationToken) ?? ValueTask.CompletedTask;
         }
     }
 }

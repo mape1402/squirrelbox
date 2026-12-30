@@ -772,8 +772,8 @@ services.AddSquirrelBoxPigeon(options =>
 Consume:
 
 - Decision interceptor opens the inbox before the consumer handler only when a messaging inbox profile matches the topic/version/subscription/operation.
-- Execution interceptor completes or fails the inbox after the handler.
-- Deferred replay uses `IPigeonConsumerInvoker`.
+- Execution interceptor completes or fails inline inbox entries after the handler.
+- Deferred replay uses `IPigeonConsumerInvoker`. After successful execution, the interceptor copies reply metadata into the original owning context's `PendingCompletion`; the Mule action persists it when completing the inbox. A completed duplicate therefore retains the original response without running the handler again. Borrowed or replaced contexts do not receive that completion, and failures remain owned by Mule's retry policy.
 - Terminal decisions include a typed `PigeonConsumeOutcome`: in-progress duplicates are `Skipped`, completed duplicates are `AlreadyProcessed`, rejected inbox decisions are `Rejected`, and durable scheduling is `Deferred`.
 - Rejected outcomes include `PigeonConsumeFailure` with a stable `SquirrelBox.Inbox.{InboxOpenState}` code.
 - The complete structured `SquirrelBoxMetadata` section is available to Pigeon observers before broker settlement.
