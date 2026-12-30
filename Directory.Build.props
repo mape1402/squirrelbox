@@ -54,7 +54,7 @@
     <PackageVersion Include="Pigeon.Messaging.InMemory" Version="4.1.0" />
     <PackageVersion Include="Mule.DurableActions" Version="2.0.0" />
     <PackageVersion Include="Mule.DurableActions.InMemory" Version="2.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="8.0.2" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />

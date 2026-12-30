@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Mule.DurableActions" Version="2.0.0" />
     <ProjectReference Include="..\SquirrelBox\SquirrelBox.csproj" />
   </ItemGroup>
