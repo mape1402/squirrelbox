@@ -32,6 +32,12 @@ public sealed class InboxContext
     public bool OwnsCompletion { get; }
 
     /// <summary>
+    /// Gets or sets completion details captured by an integration for the current owner to persist.
+    /// </summary>
+    /// <remarks>Staging these details does not complete the entry or transfer completion ownership.</remarks>
+    public InboxCompletion PendingCompletion { get; set; }
+
+    /// <summary>
     /// Gets the previous ambient inbox context, when nested.
     /// </summary>
     public InboxContext Previous { get; }

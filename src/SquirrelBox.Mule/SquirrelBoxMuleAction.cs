@@ -78,7 +78,7 @@ public abstract class SquirrelBoxMuleAction<TPayload> : IMuleAction<TPayload>
     protected virtual ValueTask<InboxCompletion> CreateCompletionAsync(
         SquirrelBoxMuleActionContext<TPayload> context,
         CancellationToken cancellationToken)
-        => ValueTask.FromResult(InboxCompletion.Empty);
+        => ValueTask.FromResult(context.Inbox.PendingCompletion ?? InboxCompletion.Empty);
 
     private static global::System.Ulid ResolveInboxEntryId(MuleActionContext<TPayload> context)
     {

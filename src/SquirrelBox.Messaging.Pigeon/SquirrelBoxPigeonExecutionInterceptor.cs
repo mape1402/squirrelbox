@@ -3,7 +3,7 @@ using Pigeon.Messaging.Consuming.Dispatching;
 namespace SquirrelBox.Messaging.Pigeon;
 
 /// <summary>
-/// Pigeon consume execution interceptor that completes or fails inline inbox entries.
+/// Pigeon consume execution interceptor that finalizes inline entries and stages deferred completion details for Mule.
 /// </summary>
 public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInterceptor
 {
@@ -29,7 +29,10 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
 
         if (context.ExecutionSource == ConsumeExecutionSource.DeferredReplay)
         {
+            var owner = _inbox.Current;
             await next(context, cancellationToken);
+            if (owner is { OwnsCompletion: true } && ReferenceEquals(_inbox.Current, owner))
+                owner.PendingCompletion = CaptureCompletion(context);
             return;
         }
 
@@ -40,12 +43,7 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
             if (_inbox.Current is { OwnsCompletion: true } current &&
                 ReferenceEquals(_inbox.Current, current))
             {
-                var completion = context.ReplyMetadata.Count == 0
-                    ? InboxCompletion.Empty
-                    : new InboxCompletion
-                    {
-                        Metadata = new Dictionary<string, string>(context.ReplyMetadata, StringComparer.OrdinalIgnoreCase)
-                    };
+                var completion = CaptureCompletion(context);
                 await _inbox.CompleteCurrentAsync(completion, cancellationToken);
             }
         }
@@ -60,4 +58,12 @@ public sealed class SquirrelBoxPigeonExecutionInterceptor : IConsumeExecutionInt
             throw;
         }
     }
+
+    private static InboxCompletion CaptureCompletion(ConsumeContext context)
+        => context.ReplyMetadata.Count == 0
+            ? InboxCompletion.Empty
+            : new InboxCompletion
+            {
+                Metadata = new Dictionary<string, string>(context.ReplyMetadata, StringComparer.OrdinalIgnoreCase)
+            };
 }
